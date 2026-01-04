@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -8,187 +9,203 @@ import '../models/soal_matematika.dart';
 import '../models/tingkat_kesulitan.dart';
 
 class KuisProvider extends ChangeNotifier {
-  // LOGIN / PENGGUNA
-
+  // ============================
+  // 1. BAGIAN USER & SESSION
+  // ============================
   Pengguna? _pengguna;
   Pengguna? get pengguna => _pengguna;
 
-  Future<void> setPengguna(String nama) async {
-    final prefs = await SharedPreferences.getInstance();
-
-    _pengguna = Pengguna(nama: nama);
-
-    totalSkor = prefs.getInt('user_${nama}_totalSkor') ?? 0;
-    skorTerakhir = prefs.getInt('user_${nama}_skorTerakhir') ?? 0;
-    levelMudahTerbuka = prefs.getInt('user_${nama}_level_mudah') ?? 1;
-    levelSedangTerbuka = prefs.getInt('user_${nama}_level_sedang') ?? 1;
-    levelSulitTerbuka = prefs.getInt('user_${nama}_level_sulit') ?? 1;
-
-    await prefs.setString('nama', nama);
-    await loadPeringkat();
-
-    notifyListeners();
-  }
+  // Variabel Statistik (untuk Profil)
+  int skorTerakhir = 0;
+  int totalSkor = 0;
 
   Future<void> loadSession() async {
     final prefs = await SharedPreferences.getInstance();
-    final nama = prefs.getString('nama');
+    final nama = prefs.getString('nama_user');
 
     if (nama != null) {
       _pengguna = Pengguna(nama: nama);
+      skorTerakhir = prefs.getInt('skor_terakhir') ?? 0;
+      totalSkor = prefs.getInt('total_skor') ?? 0;
     }
-    await loadPeringkat();
+    notifyListeners();
+  }
+
+  Future<void> setPengguna(String nama) async {
+    final prefs = await SharedPreferences.getInstance();
+    _pengguna = Pengguna(nama: nama);
+    await prefs.setString('nama_user', nama);
+
+    // Reset statistik saat ganti user baru
+    skorTerakhir = prefs.getInt('skor_terakhir') ?? 0;
+    totalSkor = prefs.getInt('total_skor') ?? 0;
 
     notifyListeners();
   }
 
   Future<void> logout() async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.clear();
-
+    await prefs.remove('nama_user');
     _pengguna = null;
     notifyListeners();
   }
 
-  // GAME STATE
-
+  // ============================
+  // 2. BAGIAN GAME ARCADE
+  // ============================
   TingkatKesulitan? kesulitan;
-  int level = 1;
-  int indexSoal = 0;
-  int skor = 0;
-  int skorTerakhir = 0;
-  int totalSkor = 0;
 
   List<Soal> daftarSoal = [];
+  int indexSoal = 0;
+  int skor = 0;
+  bool isGameOver = false;
 
-  Soal? get soalAktif =>
-      indexSoal < daftarSoal.length ? daftarSoal[indexSoal] : null;
+  Timer? _gameTimer;
+  int sisaWaktu = 60;
+  DateTime? _waktuSoalMuncul;
 
-  bool get selesai => indexSoal >= daftarSoal.length;
+  // --- VARIABEL NOTIFIKASI POIN (BARU) ---
+  String? notifikasiPoin;
+  Timer? _timerNotifikasi;
 
-  // LOGIKA GAME
+  Soal? get soalAktif => daftarSoal.isNotEmpty ? daftarSoal.last : null;
 
-  void pilihKesulitan(TingkatKesulitan t) {
+  void mulaiGame(TingkatKesulitan t) {
     kesulitan = t;
+    skor = 0;
+    indexSoal = 0;
+    isGameOver = false;
+    daftarSoal.clear();
+
+    // --- ATUR WAKTU BERDASARKAN KESULITAN ---
+    switch (t) {
+      case TingkatKesulitan.mudah:
+        sisaWaktu = 30; // 30 Detik
+        break;
+      case TingkatKesulitan.sedang:
+        sisaWaktu = 60; // 1 Menit
+        break;
+      case TingkatKesulitan.sulit:
+        sisaWaktu = 150; // 2 Menit 30 Detik (2 * 60 + 30)
+        break;
+    }
+    // ----------------------------------------
+
+    _generateSoalBaru();
+    _startTimer();
+
     notifyListeners();
   }
 
-  void mulaiLevel(int lvl) {
-    levelSekarang = lvl;
-    level = lvl;
-    skor = 0;
-    indexSoal = 0;
+  void _generateSoalBaru() {
+    daftarSoal.add(SoalMatematika.generate(kesulitan: kesulitan));
+    _waktuSoalMuncul = DateTime.now();
+  }
 
-    daftarSoal = List.generate(
-      5,
-      (_) => SoalMatematika.generate(kesulitan: kesulitan),
-    );
+  void _startTimer() {
+    _gameTimer?.cancel();
+    _gameTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (sisaWaktu > 0) {
+        sisaWaktu--;
+        notifyListeners();
+      } else {
+        finishGame();
+      }
+    });
+  }
 
+  // --- LOGIKA MEMUNCULKAN NOTIFIKASI ---
+  void _tampilkanNotifikasi(String pesan) {
+    _timerNotifikasi?.cancel();
+    notifikasiPoin = pesan;
     notifyListeners();
+
+    // Hilang setelah 0.8 detik
+    _timerNotifikasi = Timer(const Duration(milliseconds: 800), () {
+      notifikasiPoin = null;
+      notifyListeners();
+    });
   }
 
   void jawabSoal(int jawaban) {
+    if (isGameOver) return;
+
     final soal = soalAktif;
     if (soal == null) return;
 
     if (soal.cekJawaban(jawaban)) {
-      skor += 20;
+      // BENAR
+      final durasi = DateTime.now().difference(_waktuSoalMuncul!).inSeconds;
+
+      int poinDasar = 20;
+      int bonus = (durasi < 3) ? 10 : 0;
+      int totalDapat = poinDasar + bonus;
+
+      skor += totalDapat;
+
+      // Panggil Notifikasi
+      if (bonus > 0) {
+        _tampilkanNotifikasi("+$totalDapat (Cepat!)");
+      } else {
+        _tampilkanNotifikasi("+$totalDapat");
+      }
+
+      indexSoal++;
+      _generateSoalBaru();
+      notifyListeners();
+    } else {
+      // SALAH
+      finishGame();
     }
-
-    indexSoal++;
-
-    // selesai main → simpan peringkat
-    if (selesai) {
-      _selesaiLevel();
-      simpanPeringkat();
-    }
-
-    notifyListeners();
   }
 
-  Future<void> _selesaiLevel() async {
-    if (_pengguna == null || kesulitan == null) return;
+  Future<void> finishGame() async {
+    _gameTimer?.cancel();
+    isGameOver = true;
 
-    final prefs = await SharedPreferences.getInstance();
-    final nama = _pengguna!.nama;
-
+    // Simpan Data
     skorTerakhir = skor;
     totalSkor += skor;
 
-    // BUKA LEVEL SESUAI KESULITAN
-    if (kesulitan == TingkatKesulitan.mudah &&
-        levelSekarang >= levelMudahTerbuka) {
-      levelMudahTerbuka++;
-    }
-
-    if (kesulitan == TingkatKesulitan.sedang &&
-        levelSekarang >= levelSedangTerbuka) {
-      levelSedangTerbuka++;
-    }
-
-    if (kesulitan == TingkatKesulitan.sulit &&
-        levelSekarang >= levelSulitTerbuka) {
-      levelSulitTerbuka++;
-    }
-
-    // SIMPAN
-    await prefs.setInt('user_${nama}_totalSkor', totalSkor);
-    await prefs.setInt('user_${nama}_skorTerakhir', skorTerakhir);
-    await prefs.setInt('user_${nama}_level_mudah', levelMudahTerbuka);
-    await prefs.setInt('user_${nama}_level_sedang', levelSedangTerbuka);
-    await prefs.setInt('user_${nama}_level_sulit', levelSulitTerbuka);
-
-    notifyListeners();
-  }
-
-  // PERINGKAT & LEVEL
-
-  List<Peringkat> daftarPeringkat = [];
-  int levelMudahTerbuka = 1;
-  int levelSedangTerbuka = 1;
-  int levelSulitTerbuka = 1;
-
-  int levelSekarang = 1;
-
-  int get levelTerbuka {
-    switch (kesulitan) {
-      case TingkatKesulitan.mudah:
-        return levelMudahTerbuka;
-      case TingkatKesulitan.sedang:
-        return levelSedangTerbuka;
-      case TingkatKesulitan.sulit:
-        return levelSulitTerbuka;
-      default:
-        return 1;
-    }
-  }
-
-  Future<void> simpanPeringkat() async {
-    if (_pengguna == null) return;
-
     final prefs = await SharedPreferences.getInstance();
-    final nama = _pengguna!.nama;
+    await prefs.setInt('skor_terakhir', skorTerakhir);
+    await prefs.setInt('total_skor', totalSkor);
 
-    await prefs.setInt('peringkat_$nama', totalSkor);
+    // Simpan ke Leaderboard
+    if (_pengguna != null) {
+      await prefs.setInt('peringkat_${_pengguna!.nama}', totalSkor);
+    }
 
     await loadPeringkat();
-
     notifyListeners();
   }
+
+  @override
+  void dispose() {
+    _gameTimer?.cancel();
+    _timerNotifikasi?.cancel();
+    super.dispose();
+  }
+
+  // ============================
+  // 3. BAGIAN PERINGKAT
+  // ============================
+  List<Peringkat> daftarPeringkat = [];
 
   Future<void> loadPeringkat() async {
     final prefs = await SharedPreferences.getInstance();
     final List<Peringkat> hasil = [];
 
-    for (final key in prefs.getKeys()) {
+    final keys = prefs.getKeys();
+    for (final key in keys) {
       if (key.startsWith('peringkat_')) {
-        final nama = key.replaceFirst('peringkat_', '');
-        final skor = prefs.getInt(key) ?? 0;
-
-        hasil.add(Peringkat(nama, skor));
+        final namaUser = key.replaceFirst('peringkat_', '');
+        final skorUser = prefs.getInt(key) ?? 0;
+        hasil.add(Peringkat(namaUser, skorUser));
       }
     }
 
+    hasil.sort((a, b) => b.skor.compareTo(a.skor));
     daftarPeringkat = hasil;
     notifyListeners();
   }
