@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "294780461304",
+    "project_id": "math-85577",
+    "storage_bucket": "math-85577.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:294780461304:android:30f891727187047034db0d",
+        "android_client_info": {
+          "package_name": "com.example.math_brain_quiz"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBhkj3uURVq13dcYK_O0kcx_OlxTxfF308"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
