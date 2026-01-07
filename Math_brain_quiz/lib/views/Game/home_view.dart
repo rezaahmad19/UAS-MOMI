@@ -69,6 +69,7 @@ class GameTab extends StatelessWidget {
         // Tombol Level
         _levelCard("Mudah", Colors.green, Icons.exposure_plus_1, "Penjumlahan"),
         _levelCard("Sedang", Colors.pinkAccent, Icons.close, "Perkalian"),
+        _levelCard("Sulit", Colors.orange, Icons.warning_amber_rounded, "Semua Operasi (+ - x :)"),
       ],
     );
   }
