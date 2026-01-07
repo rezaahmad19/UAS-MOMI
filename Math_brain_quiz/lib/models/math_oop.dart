@@ -7,22 +7,22 @@ abstract class MathLevel {
   int get correctAnswer;
   List<int> generateOptions();
 
-  // -- ATURAN BARU --
-  int get baseScore;          // Poin dasar
-  int get gameDuration;       // Durasi timer (detik)
-  int get bonusThreshold;     // Batas waktu untuk dapat bonus (detik)
-  int get bonusScore;         // Poin tambahan jika cepat
+  // -- ATURAN GAME --
+  int get baseScore;
+  int get gameDuration;
+  int get bonusThreshold;
+  int get bonusScore;
 }
 
-// [LEVEL 1: MUDAH]
+// [LEVEL 1: MUDAH] - Penjumlahan & Pengurangan
 class EasyLevel extends MathLevel {
   int _result = 0;
 
   @override String get name => "Mudah";
-  @override int get baseScore => 20;        // 20 Poin
+  @override int get baseScore => 20;
   @override int get gameDuration => 30;     // 30 Detik
-  @override int get bonusThreshold => 3;    // Bonus jika < 3 detik
-  @override int get bonusScore => 10;       // Bonus +10
+  @override int get bonusThreshold => 3;
+  @override int get bonusScore => 10;
 
   @override
   int get correctAnswer => _result;
@@ -30,25 +30,36 @@ class EasyLevel extends MathLevel {
   @override
   String generateQuestion() {
     Random rng = Random();
-    int a = rng.nextInt(20) + 1;
+    int type = rng.nextInt(2); // 0: Tambah, 1: Kurang
+    int a = rng.nextInt(20) + 1; // Angka 1-20
     int b = rng.nextInt(20) + 1;
-    _result = a + b;
-    return "$a + $b";
+
+    if (type == 0) {
+      // PENJUMLAHAN
+      _result = a + b;
+      return "$a + $b";
+    } else {
+      // PENGURANGAN
+      // Pastikan a > b agar tidak minus (karena level mudah)
+      if (a < b) { int temp = a; a = b; b = temp; }
+      _result = a - b;
+      return "$a - $b";
+    }
   }
 
   @override
   List<int> generateOptions() => _createOptions(correctAnswer, 5);
 }
 
-// [LEVEL 2: SEDANG]
+// [LEVEL 2: SEDANG] - Perkalian & Pembagian
 class MediumLevel extends MathLevel {
   int _result = 0;
 
   @override String get name => "Sedang";
-  @override int get baseScore => 40;        // 40 Poin
+  @override int get baseScore => 40;
   @override int get gameDuration => 50;     // 50 Detik
-  @override int get bonusThreshold => 3;    // Bonus jika < 3 detik
-  @override int get bonusScore => 20;       // Bonus +20
+  @override int get bonusThreshold => 3;
+  @override int get bonusScore => 20;
 
   @override
   int get correctAnswer => _result;
@@ -56,17 +67,23 @@ class MediumLevel extends MathLevel {
   @override
   String generateQuestion() {
     Random rng = Random();
-    int type = rng.nextInt(3);
-    int a = rng.nextInt(20) + 5;
-    int b = rng.nextInt(10) + 2;
+    int type = rng.nextInt(2); // 0: Kali, 1: Bagi
 
     if (type == 0) {
-      _result = a + b; return "$a + $b";
-    } else if (type == 1) {
-      if (a < b) { int t = a; a = b; b = t; }
-      _result = a - b; return "$a - $b";
+      // PERKALIAN
+      int a = rng.nextInt(12) + 2; // 2-13
+      int b = rng.nextInt(10) + 2;
+      _result = a * b;
+      return "$a x $b";
     } else {
-      _result = a * b; return "$a x $b";
+      // PEMBAGIAN
+      // Trik: Tentukan jawabannya dulu agar hasil pembagian bulat
+      int answer = rng.nextInt(10) + 2; // Jawaban (2-11)
+      int divider = rng.nextInt(10) + 2; // Pembagi (2-11)
+      int total = answer * divider;      // Angka yang dibagi
+
+      _result = answer;
+      return "$total : $divider";
     }
   }
 
@@ -74,16 +91,16 @@ class MediumLevel extends MathLevel {
   List<int> generateOptions() => _createOptions(correctAnswer, 10);
 }
 
-// [LEVEL 3: SULIT]
+// [LEVEL 3: SULIT] - Combo 3 Operasi (Tetap seperti sebelumnya)
 class HardLevel extends MathLevel {
   int _result = 0;
   String _question = "";
 
   @override String get name => "Sulit";
-  @override int get baseScore => 60;        // 60 Poin
-  @override int get gameDuration => 120;    // 2 Menit (120 Detik)
-  @override int get bonusThreshold => 6;    // Bonus jika < 6 detik
-  @override int get bonusScore => 30;       // Bonus +30
+  @override int get baseScore => 60;
+  @override int get gameDuration => 120;    // 2 Menit
+  @override int get bonusThreshold => 6;
+  @override int get bonusScore => 30;
 
   @override
   int get correctAnswer => _result;
@@ -115,12 +132,17 @@ List<int> _createOptions(int correct, int range) {
   Set<int> opts = {correct};
   Random rng = Random();
   int attempts = 0;
+
   while (opts.length < 4 && attempts < 50) {
     attempts++;
     int fake = correct + (rng.nextInt(range * 2) - range);
+    // Pastikan tidak negatif untuk semua level agar konsisten
     if (fake >= 0) opts.add(fake);
   }
+
+  // Fallback jika gagal generate unik
   while (opts.length < 4) opts.add(correct + opts.length + 1);
+
   List<int> list = opts.toList();
   list.shuffle();
   return list;
